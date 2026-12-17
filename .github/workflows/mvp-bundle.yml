@@ -1,0 +1,83 @@
+name: MVP bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag for the MVP patch bundle'
+        required: true
+        default: 'v1.6.0-dev.2-mvp.1'
+        type: string
+
+permissions:
+  contents: write
+  packages: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Check source hygiene
+        shell: pwsh
+        run: ./scripts/check-source.ps1
+
+      - name: Ensure Android SDK Platform 36
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test JavaScript adapters
+        run: npm test
+
+      - name: Build and test patches
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./gradlew clean :patches:buildAndroid :patches:generatePatchesList :patches:test :extensions:twitch:testDebugUnitTest --no-daemon
+
+      - name: Publish MVP bundle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          version=$(sed -n 's/^version[[:space:]]*=[[:space:]]*//p' gradle.properties)
+          bundle="patches/build/libs/patches-$version.mpp"
+          test -s "$bundle"
+          asset="patches-$TAG.mpp"
+          cp "$bundle" "$asset"
+          sha256sum "$asset" > "$asset.sha256"
+          cat > notes.md <<'EOF'
+          MVP bundle from the Lim4/twitch-patched fork.
+
+          Includes:
+          - Base v1.6.0-dev.2 from ryykitty/twitch-patched.
+          - PR #50 support for Twitch 32.4.0, with the non-null assertions fixed.
+          - Native quality restoration after the ad blocker falls back to a lower rendition.
+
+          How to install:
+          1. Download the .mpp asset from this release.
+          2. Add this fork's GitHub repository as a patch source in Morphe Manager, or import the .mpp bundle.
+          3. Patch an original Twitch APK for a supported version (arm64-v8a) and install the result.
+
+          Requires Morphe Patcher 2.0.0 or newer. The React Native player does not restore quality yet.
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$asset" "$asset.sha256" --clobber
+          else
+            gh release create "$TAG" "$asset" "$asset.sha256" --title "$TAG" --prerelease --latest=false --notes-file notes.md
+          fi
