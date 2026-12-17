@@ -68,15 +68,17 @@ class QualityRestoreTest {
         assertEquals(5 to 2, fieldRead("$holder->metadataOwner:$metadataOwner"))
         assertEquals(5 to 5, fieldRead("$metadataOwner->metadata:$metadata"))
 
+        val invokeOpcodes = setOf(Opcode.INVOKE_INTERFACE, Opcode.INVOKE_VIRTUAL, Opcode.INVOKE_VIRTUAL_RANGE)
         val calls = instructions.filterIsInstance<ReferenceInstruction>()
-            .filter { it.opcode.name.startsWith("INVOKE") }
+            .filter { it.opcode in invokeOpcodes }
             .map { it.reference.toString() }
         val loader = "$wrapper->load($source,$metadata)V"
         val stop = calls.indexOf("$wrapper->stop()V")
         val load = calls.indexOf(loader)
         val setQuality = calls.indexOf("$owner->setQuality(Ljava/lang/String;)V")
         val start = calls.indexOf("$wrapper->start()V")
-        assertTrue(stop >= 0 && stop < load && load < setQuality && setQuality < start)
+        assertTrue("order stop=$stop load=$load setQuality=$setQuality start=$start calls=$calls",
+            stop >= 0 && stop < load && load < setQuality && setQuality < start)
         val range = instructions.filter { it.opcode == Opcode.INVOKE_VIRTUAL_RANGE }
             .single { (it as ReferenceInstruction).reference.toString() == loader } as RegisterRangeInstruction
         assertEquals(3, range.startRegister)
