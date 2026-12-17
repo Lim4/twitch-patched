@@ -89,6 +89,6 @@ class QualityRestoreTest {
         assertEquals(3, range.registerCount)
         val loadReference = (loadCall as ReferenceInstruction).reference as MethodReference
         assertEquals(wrapper, loadReference.definingClass)
-        assertEquals(listOf(source, metadata), loadReference.parameterTypes)
+        assertEquals(listOf(source, metadata), loadReference.parameterTypes.toList())
     }
 }
