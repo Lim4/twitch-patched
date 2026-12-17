@@ -2,6 +2,7 @@ package dev.twitchpatches.patches.twitch.ads
 
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
@@ -71,17 +72,23 @@ class QualityRestoreTest {
         val invokeOpcodes = setOf(Opcode.INVOKE_INTERFACE, Opcode.INVOKE_VIRTUAL, Opcode.INVOKE_VIRTUAL_RANGE)
         val calls = instructions.filterIsInstance<ReferenceInstruction>()
             .filter { it.opcode in invokeOpcodes }
-            .map { it.reference.toString() }
-        val loader = "$wrapper->load($source,$metadata)V"
-        val stop = calls.indexOf("$wrapper->stop()V")
-        val load = calls.indexOf(loader)
-        val setQuality = calls.indexOf("$owner->setQuality(Ljava/lang/String;)V")
-        val start = calls.indexOf("$wrapper->start()V")
+            .mapNotNull { (it.reference as? MethodReference)?.let { ref -> ref.definingClass to ref.name } }
+        val stop = calls.indexOf(wrapper to "stop")
+        val load = calls.indexOf(wrapper to "load")
+        val setQuality = calls.indexOf(owner to "setQuality")
+        val start = calls.indexOf(wrapper to "start")
         assertTrue("order stop=$stop load=$load setQuality=$setQuality start=$start calls=$calls",
             stop >= 0 && stop < load && load < setQuality && setQuality < start)
-        val range = instructions.filter { it.opcode == Opcode.INVOKE_VIRTUAL_RANGE }
-            .single { (it as ReferenceInstruction).reference.toString() == loader } as RegisterRangeInstruction
+        val loadCall = instructions.filter { it.opcode == Opcode.INVOKE_VIRTUAL_RANGE }
+            .single {
+                val ref = (it as ReferenceInstruction).reference as? MethodReference
+                ref != null && ref.definingClass == wrapper && ref.name == "load"
+            }
+        val range = loadCall as RegisterRangeInstruction
         assertEquals(3, range.startRegister)
         assertEquals(3, range.registerCount)
+        val loadReference = (loadCall as ReferenceInstruction).reference as MethodReference
+        assertEquals(wrapper, loadReference.definingClass)
+        assertEquals(listOf(source, metadata), loadReference.parameterTypes)
     }
 }
