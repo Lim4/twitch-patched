@@ -5,6 +5,7 @@ import dev.twitchpatches.patches.twitch.settings.settingsPatch
 import dev.twitchpatches.patches.twitch.shared.TwitchTarget
 import dev.twitchpatches.patches.twitch.shared.resolveIvsHttp
 import dev.twitchpatches.patches.twitch.shared.applyIvsHttp
+import dev.twitchpatches.patches.twitch.shared.resolveNativePlayerCore
 import dev.twitchpatches.patches.twitch.shared.IVS_NET
 
 @Suppress("unused")
@@ -20,6 +21,7 @@ val blockStitchedAdsPatch = bytecodePatch(
         val tokens = resolveNativeTokens()
         applyNativeTokens(tokens)
         applyIvsHttp(http, "$AD_RUNTIME->wrap(${IVS_NET}HttpClient;)${IVS_NET}HttpClient;")
+        installQualityRestore(resolveNativePlayerCore())
         initializeAdFeature(2)
     }
 }

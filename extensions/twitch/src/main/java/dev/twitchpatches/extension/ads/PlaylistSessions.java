@@ -130,6 +130,8 @@ final class PlaylistSessions implements AutoCloseable {
         BackupWarmup warmup;
         int nextBackup;
         long lastLog;
+        final QualityRecovery recovery = new QualityRecovery();
+        long lastQualityLog;
 
         Session(String channel, String master, HlsPlaylist playlist) {
             this.channel = channel; this.master = master;
@@ -159,6 +161,7 @@ final class PlaylistSessions implements AutoCloseable {
             window.absorb(primary, "main");
             window.advance(true);
             boolean backupUsed = false;
+            boolean lowerAccepted = false;
             if (enabled && needsReplacement) {
                 BackupWarmup.Snapshot warm = warmup == null ? null : warmup.snapshot(variant);
                 if (warm != null) backupUsed = window.acceptCleanBackup(warm.playlist, warm.source);
@@ -185,7 +188,7 @@ final class PlaylistSessions implements AutoCloseable {
                             if (System.nanoTime() >= deadline) break;
                             HlsPlaylist backup = source.load(channel, master, variant, true, request, fetch, deadline);
                             if (backup == null || stopped || request.isCancelled()) continue;
-                            if (window.acceptCleanBackup(backup, source.playerType)) { backupUsed = true; break; }
+                            if (window.acceptCleanBackup(backup, source.playerType)) { backupUsed = true; lowerAccepted = true; break; }
                         }
                     }
                     if (!backupUsed && !stopped && !request.isCancelled() && warmup != null) {
@@ -197,6 +200,20 @@ final class PlaylistSessions implements AutoCloseable {
             }
             String result = window.finish(primary, backupUsed);
             if (result == null) lanes.remove(variant.uri);
+            if (enabled) {
+                boolean wasDegraded = recovery.degraded();
+                boolean restore = recovery.observe(needsReplacement, lowerAccepted,
+                        backupUsed && !lowerAccepted, result != null);
+                if (!wasDegraded && recovery.degraded() &&
+                        System.nanoTime() - lastQualityLog > TimeUnit.SECONDS.toNanos(15)) {
+                    lastQualityLog = System.nanoTime();
+                    Log.i("TwitchPatchesAds", "Lower rendition in use for ad replacement; quality restore armed");
+                }
+                if (restore) {
+                    Log.i("TwitchPatchesAds", "Requested rendition available again; quality restore requested");
+                    QualityRestoreRuntime.qualityRecovered();
+                }
+            } else recovery.reset();
             if (System.nanoTime() - lastLog > TimeUnit.SECONDS.toNanos(15)) {
                 Log.i("TwitchPatchesAds", needsReplacement ? (backupUsed ? "Ad replacement playlist accepted; primaryAds=" + primary.ads :
                         "Ad detected; blocking incomplete, original media retained") : "IVS live media playlist observed");
@@ -209,6 +226,7 @@ final class PlaylistSessions implements AutoCloseable {
             if (warmup == null && lanes.isEmpty()) return;
             if (warmup != null) { warmup.close(); warmup = null; }
             lanes.clear();
+            recovery.reset();
             for (BackupSource backup : backups) backup.close();
             backups = newBackups();
         }
