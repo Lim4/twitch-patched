@@ -50,6 +50,15 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./gradlew clean :patches:buildAndroid :patches:generatePatchesList :patches:test :extensions:twitch:testDebugUnitTest --no-daemon
 
+      - name: Show test reports
+        if: failure()
+        run: |
+          for f in patches/build/test-results/test/*.xml extensions/twitch/build/test-results/testDebugUnitTest/*.xml; do
+            [ -f "$f" ] || continue
+            echo "== $f"
+            grep -A 12 '<failure' "$f" | head -60 || true
+          done
+
       - name: Publish MVP bundle
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -79,5 +88,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$asset" "$asset.sha256" --clobber
           else
-            gh release create "$TAG" "$asset" "$asset.sha256" --title "$TAG" --prerelease --latest=false --notes-file notes.md
+            gh release create "$TAG" "$asset" "$asset.sha256" --title "$TAG" --prerelease --latest=false --target "$GITHUB_SHA" --notes-file notes.md
           fi
