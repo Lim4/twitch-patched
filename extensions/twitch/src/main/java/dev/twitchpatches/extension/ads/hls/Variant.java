@@ -11,10 +11,11 @@ public final class Variant {
     public final int height;
     public final double frameRate;
     public final long bandwidth;
+    public final String name;
 
-    private Variant(String uri, String codec, int width, int height, double frameRate, long bandwidth) {
+    private Variant(String uri, String codec, int width, int height, double frameRate, long bandwidth, String name) {
         this.uri = uri; this.codec = codec; this.width = width; this.height = height;
-        this.frameRate = frameRate; this.bandwidth = bandwidth;
+        this.frameRate = frameRate; this.bandwidth = bandwidth; this.name = name;
     }
 
     static Variant from(String uri, Map<String, String> attributes) {
@@ -34,7 +35,16 @@ public final class Variant {
                 !Double.isFinite(frameRate) || frameRate < 0 || frameRate > 240 || bandwidth < 0 ||
                 (height > 0 && video.isEmpty()) || (height == 0 && !codecs.startsWith("mp4a.")))
             throw new IllegalArgumentException("Unsupported rendition metadata");
-        return new Variant(uri, video.isEmpty() ? codecs : video, width, height, frameRate, bandwidth);
+        return new Variant(uri, video.isEmpty() ? codecs : video, width, height, frameRate, bandwidth,
+                qualityName(attributes.getOrDefault("NAME", ""), height, frameRate));
+    }
+
+    private static String qualityName(String declared, int height, double frameRate) {
+        String name = declared == null ? "" : declared.trim();
+        if (!name.isEmpty() && !"auto".equalsIgnoreCase(name)) return name;
+        if (height <= 0) return "";
+        int fps = (int) Math.round(frameRate);
+        return fps > 0 ? height + "p" + fps : height + "p";
     }
 
     public static Variant match(List<Variant> variants, Variant original, boolean allowLower) {

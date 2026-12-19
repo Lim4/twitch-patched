@@ -51,8 +51,11 @@ final class PlaylistSessions implements AutoCloseable {
                     return false;
                 });
                 Session previous = sessions.remove(url);
-                if (previous != null) previous.close();
                 Session created = new Session(channel, url, playlist);
+                if (previous != null) {
+                    created.recovery.copyFrom(previous.recovery);
+                    previous.close();
+                }
                 AdRuntime.masters.register(url, playlist);
                 sessions.put(url, created);
                 while (sessions.size() > 3) {
@@ -203,21 +206,24 @@ final class PlaylistSessions implements AutoCloseable {
             if (enabled) {
                 boolean wasDegraded = recovery.degraded();
                 boolean restore = recovery.observe(needsReplacement, lowerAccepted,
-                        backupUsed && !lowerAccepted, result != null);
+                        backupUsed && !lowerAccepted, result != null, variant.name);
                 if (!wasDegraded && recovery.degraded() &&
                         System.nanoTime() - lastQualityLog > TimeUnit.SECONDS.toNanos(15)) {
                     lastQualityLog = System.nanoTime();
-                    Log.i("TwitchPatchesAds", "Lower rendition in use for ad replacement; quality restore armed");
+                    Log.i("TwitchPatchesAds", "Lower rendition in use for ad replacement; quality restore armed; target=" + (variant.name.isEmpty() ? "current" : variant.name));
                 }
                 if (restore) {
-                    Log.i("TwitchPatchesAds", "Requested rendition available again; quality restore requested");
-                    QualityRestoreRuntime.qualityRecovered();
+                    String target = recovery.takeTarget();
+                    Log.i("TwitchPatchesAds", "Requested rendition available again; quality restore requested; target=" + (target == null ? "current" : target));
+                    QualityRestoreRuntime.qualityRecovered(target);
                 }
             } else recovery.reset();
             if (System.nanoTime() - lastLog > TimeUnit.SECONDS.toNanos(15)) {
-                Log.i("TwitchPatchesAds", needsReplacement ? (backupUsed ? "Ad replacement playlist accepted; primaryAds=" + primary.ads :
-                        "Ad detected; blocking incomplete, original media retained") : "IVS live media playlist observed");
                 lastLog = System.nanoTime();
+                Log.i("TwitchPatchesAds", needsReplacement
+                        ? (backupUsed ? "Ad replacement playlist accepted; primaryAds=" + primary.ads
+                        : "Ad detected; blocking incomplete, original media retained")
+                        : (knownLive ? "IVS live media playlist observed" : "Unknown live media retained"));
             }
             return result == null ? original : result;
         }

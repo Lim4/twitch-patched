@@ -12,15 +12,17 @@ import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.immutable.ImmutableField
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
 import dev.twitchpatches.patches.twitch.shared.*
 
 internal const val QUALITY_RESTORE_HOST = "Ldev/twitchpatches/extension/ads/QualityRestoreHost;"
 private const val QUALITY_RESTORE_RUNTIME = "Ldev/twitchpatches/extension/ads/QualityRestoreRuntime;"
 
-internal fun qualityRestoreMethod(owner: String, name: String, registers: Int, code: String): MutableMethod {
+internal fun qualityRestoreMethod(owner: String, name: String, parameters: List<String>, returns: String,
+        registers: Int, code: String): MutableMethod {
     val flags = AccessFlags.PUBLIC.value or AccessFlags.FINAL.value
-    return ImmutableMethod(owner, name, emptyList(), "V", flags, null, null,
-        MutableMethodImplementation(registers)).toMutable().apply {
+    return ImmutableMethod(owner, name, parameters.map { ImmutableMethodParameter(it, null, null) }, returns,
+        flags, null, null, MutableMethodImplementation(registers)).toMutable().apply {
         addInstructionsWithLabels(0, code)
     }
 }
@@ -50,10 +52,20 @@ internal fun qualityRestoreCode(p: NativePlayerCore, releasedField: String) = ""
     sget-object v6, ${p.state.returnType}->PLAYING:${p.state.returnType}
     if-eq v1, v6, :ready
     sget-object v6, ${p.state.returnType}->PAUSED:${p.state.returnType}
+    if-eq v1, v6, :ready
+    sget-object v6, ${p.state.returnType}->BUFFERING:${p.state.returnType}
     if-ne v1, v6, :done
     :ready
+    if-eqz p1, :current
+    invoke-virtual {p1}, Ljava/lang/String;->isEmpty()Z
+    move-result v0
+    if-eqz v0, :current
+    move-object v1, p1
+    goto :quality_ready
+    :current
     invoke-virtual {p0}, ${p.quality.reference}
     move-result-object v1
+    :quality_ready
     if-eqz v1, :done
     iget-object v5, v2, ${p.metadataOwner}
     iget-object v5, v5, ${p.metadata}
@@ -61,15 +73,19 @@ internal fun qualityRestoreCode(p: NativePlayerCore, releasedField: String) = ""
     invoke-virtual/range {v3 .. v5}, ${p.load.reference}
     invoke-virtual {p0, v1}, ${p.setQuality.reference}
     invoke-virtual {v3}, ${p.wrapper.type}->start()V
+    const/4 v0, 0x1
+    return v0
     :done
-    return-void
+    const/4 v0, 0x0
+    return v0
 """
 
 /**
  * Reapplies the selected quality on the native player after the ad blocker had to serve a lower
  * rendition. The reload mirrors Twitch's own reload path, including its identity guards: stop,
- * load the current source, select the requested quality again and start. Lifecycle checks keep
- * released, idle or no longer current players intact.
+ * load the current source, select the concrete requested quality again and start. Lifecycle
+ * checks keep released, idle or no longer current players intact; buffering players are reloaded
+ * because an ad transition often leaves the player in that state.
  */
 internal fun BytecodePatchContext.installQualityRestore(p: NativePlayerCore) {
     val vm = mutableClassDefBy(p.ownerType)
@@ -80,8 +96,9 @@ internal fun BytecodePatchContext.installQualityRestore(p: NativePlayerCore) {
     vm.interfaces.add(QUALITY_RESTORE_HOST)
     val releasedField = "${vm.type}->qualityRestoreReleased:Z"
     vm.fields.add(ImmutableField(vm.type, "qualityRestoreReleased", "Z", AccessFlags.PRIVATE.value, null, null, null).toMutable())
-    vm.methods.add(qualityRestoreMethod(vm.type, "onQualityRecovered", 8, qualityRestoreCode(p, releasedField)))
-    vm.methods.add(qualityRestoreMethod(vm.type, "releaseQualityRestore", 2, """
+    vm.methods.add(qualityRestoreMethod(vm.type, "onQualityRecovered", listOf("Ljava/lang/String;"), "Z", 9,
+        qualityRestoreCode(p, releasedField)))
+    vm.methods.add(qualityRestoreMethod(vm.type, "releaseQualityRestore", emptyList(), "V", 2, """
         const/4 v0, 0x1
         iput-boolean v0, p0, $releasedField
         return-void

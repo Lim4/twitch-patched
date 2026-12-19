@@ -75,4 +75,17 @@ public final class HlsPlaylistTest {
                 "#EXTINF:2,live\na.ts\n#EXT-X-DISCONTINUITY\n#EXT-X-TWITCH-PREFETCH:ad.ts\n", BASE);
         assertTrue(playlist.supported); assertNull(playlist.hints.get(0).liveSequence);
     }
+
+    @Test public void renditionQualityNamesUseDeclaredNameOrResolutionFallback() {
+        HlsPlaylist master = HlsPlaylist.parse("#EXTM3U\n" +
+                "#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720,FRAME-RATE=60,CODECS=\"avc1.64001F\",NAME=\"720p60\"\na.m3u8\n" +
+                "#EXT-X-STREAM-INF:BANDWIDTH=2,RESOLUTION=1920x1080,FRAME-RATE=30,CODECS=\"avc1.64002A\"\nb.m3u8\n" +
+                "#EXT-X-STREAM-INF:BANDWIDTH=3,FRAME-RATE=0,CODECS=\"mp4a.40.2\",NAME=\"audio_only\"\nc.m3u8\n" +
+                "#EXT-X-STREAM-INF:BANDWIDTH=4,RESOLUTION=1280x720,FRAME-RATE=60,CODECS=\"avc1.64001F\",NAME=\"auto\"\nd.m3u8\n", BASE);
+        assertTrue(master.supported);
+        assertEquals("720p60", master.variants.get(0).name);
+        assertEquals("1080p30", master.variants.get(1).name);
+        assertEquals("audio_only", master.variants.get(2).name);
+        assertEquals("720p60", master.variants.get(3).name);
+    }
 }

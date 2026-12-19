@@ -33,13 +33,16 @@ codecs. Matching quality is preferred. Lower compatible renditions can be used
 when the requested quality is unavailable. Session cancellation, rendition changes
 and disabling the patch discard or isolate their associated state.
 
-When a lower compatible rendition is accepted, the session remembers the fallback.
-Once the requested rendition is available again, either through a clean primary
-playlist or a matching-quality backup, the native player reloads its current live
-source and reapplies the selected quality. The restore runs on the main thread,
-verifies that the player is still alive and playing the same live source, and is
-limited to one attempt every 15 seconds so an unavailable quality cannot cause a
-reload loop. The React Native player is not covered yet.
+When a lower compatible rendition is accepted, the session remembers the fallback and the
+concrete rendition name the player was using before it, falling back to resolution and frame rate
+when the master declares no usable name. The fallback state carries over when the master playlist
+recreates the player session. Once the requested rendition is available again, either through a
+clean primary playlist or a matching-quality backup, the native player reloads its current live
+source and reapplies that concrete quality, so an "auto" selection cannot choose the lower
+rendition again. The restore runs on the main thread, verifies that the player is still alive and
+not released, and accepts playing, paused or buffering players. A player that cannot reload yet is
+retried after 2, 5 and 10 seconds. Each host has a 3-second cooldown so repeated playlist responses
+cannot cause a reload loop. The React Native player is not covered yet.
 
 The foreground search has a 2.2-second budget. If no usable alternative is found,
 playback retains the original media. This can allow an ad to appear briefly until

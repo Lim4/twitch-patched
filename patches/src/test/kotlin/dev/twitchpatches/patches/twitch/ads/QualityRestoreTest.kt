@@ -56,10 +56,12 @@ class QualityRestoreTest {
     @Test fun reloadsTheCurrentLiveSourceWithTheSelectedQuality() {
         val releasedField = "$owner->qualityRestoreReleased:Z"
         val code = qualityRestoreCode(core, releasedField)
-        val restore = qualityRestoreMethod(owner, "onQualityRecovered", 8, code)
+        val restore = qualityRestoreMethod(owner, "onQualityRecovered", listOf("Ljava/lang/String;"), "Z", 9, code)
         val instructions = restore.code()
 
-        assertEquals(8, restore.implementation?.registerCount)
+        assertEquals(9, restore.implementation?.registerCount)
+        assertEquals(listOf("Ljava/lang/String;"), restore.parameterTypes.map { it.toString() })
+        assertEquals("Z", restore.returnType)
         val fields = instructions.filterIsInstance<ReferenceInstruction>().filterIsInstance<TwoRegisterInstruction>()
         fun fieldRead(reference: String): Pair<Int, Int> {
             val read = fields.single { (it as ReferenceInstruction).reference.toString() == reference }
@@ -79,6 +81,11 @@ class QualityRestoreTest {
         val start = calls.indexOf(wrapper to "start")
         assertTrue("order stop=$stop load=$load setQuality=$setQuality start=$start calls=$calls",
             stop >= 0 && stop < load && load < setQuality && setQuality < start)
+        assertTrue("concrete target check missing: calls=$calls", calls.contains("Ljava/lang/String;" to "isEmpty"))
+        assertTrue("current quality fallback missing: calls=$calls", calls.contains(owner to "quality"))
+        val references = instructions.filterIsInstance<ReferenceInstruction>().map { it.reference.toString() }
+        assertTrue("BUFFERING must be an accepted state: $references", references.contains("$state->BUFFERING:$state"))
+        assertEquals(2, instructions.count { it.opcode == Opcode.RETURN })
         val loadCall = instructions.filter { it.opcode == Opcode.INVOKE_VIRTUAL_RANGE }
             .single {
                 val ref = (it as ReferenceInstruction).reference as? MethodReference
